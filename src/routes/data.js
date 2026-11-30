@@ -296,6 +296,14 @@ router.put('/settings', requireAdmin, wrap(async (req, res) => {
     minWitnesses: z.coerce.number().int().min(2, 'Minimal saksi tidak boleh kurang dari 2').max(10, 'Minimal saksi maksimal 10'),
     letterCode: z.string().trim().min(1, 'Kode surat wajib diisi').max(40, 'Kode surat terlalu panjang')
       .regex(/^[A-Za-z0-9./-]+$/, 'Kode surat hanya boleh huruf, angka, titik, minus, dan garis miring'),
+    letterAddress: z.string().trim().max(300, 'Alamat terlalu panjang').default(''),
+    letterCity: z.string().trim().max(60, 'Nama kota terlalu panjang').default(''),
+    sigLeftTitle: name('Jabatan tanda tangan kiri', 80),
+    sigLeftName: z.string().trim().max(120).default(''),
+    sigLeftId: z.string().trim().max(60).default(''),
+    sigRightTitle: name('Jabatan tanda tangan kanan', 80),
+    sigRightName: z.string().trim().max(120).default(''),
+    sigRightId: z.string().trim().max(60).default(''),
   }), req.body);
   await tx(async (db) => {
     await saveSettings(db, body);

@@ -136,10 +136,12 @@ test('pengaturan teknis: khusus admin, dipakai untuk surat', async () => {
   assert.equal((await agents.pembina.get('/api/settings')).status, 403);
   let r = await agents.admin.get('/api/settings');
   assert.equal(r.body.letterCode, 'SKP/OSIS');
-  r = await agents.admin.put('/api/settings').set(H).send({ schoolName: 'OSIS Uji', requiredApprovals: 1, minWitnesses: 1, letterCode: 'SKP/OSIS' });
+  const sig = { sigLeftTitle: 'Pembina OSIS', sigRightTitle: 'Ketua OSIS', letterAddress: 'Jl. Uji No. 1', letterCity: 'Jakarta' };
+  r = await agents.admin.put('/api/settings').set(H).send({ ...sig, schoolName: 'OSIS Uji', requiredApprovals: 1, minWitnesses: 1, letterCode: 'SKP/OSIS' });
   assert.equal(r.status, 400, 'minimal saksi tidak boleh < 2');
-  r = await agents.admin.put('/api/settings').set(H).send({ schoolName: 'OSIS Uji', requiredApprovals: 1, minWitnesses: 2, letterCode: 'SKP/OSIS' });
+  r = await agents.admin.put('/api/settings').set(H).send({ ...sig, schoolName: 'OSIS Uji', requiredApprovals: 1, minWitnesses: 2, letterCode: 'SKP/OSIS' });
   assert.equal(r.body.schoolName, 'OSIS Uji');
+  assert.equal(r.body.letterAddress, 'Jl. Uji No. 1');
 });
 
 test('pelanggaran: minimal 2 saksi, approval, pengurangan poin, surat', async () => {
@@ -201,6 +203,14 @@ test('edit surat pelanggaran: admin & pembina, nomor surat, koreksi poin', async
   assert.equal(d.witnesses.length, 2);
   assert.equal(d.witnesses[1].name, 'Pak Budi');
   assert.equal(new Date(d.decided_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' }), '2026-11-05');
+  // Tanda tangan: kiri Pembina, kanan Ketua OSIS; nama otomatis dari akun bila kosong.
+  assert.deepEqual(d.signatures.map((x) => x.title), ['Pembina OSIS', 'Ketua OSIS']);
+  assert.equal(d.signatures[0].name, 'Bapak pembina');
+  assert.equal(d.signatures[1].name, 'Bapak ketua');
+  assert.equal(d.letterhead.address, 'Jl. Uji No. 1');
+  await agents.admin.put('/api/settings').set(H).send({ sigLeftTitle: 'Ketua OSIS', sigRightTitle: 'Pembina OSIS', sigRightName: 'Drs. Budi, M.Pd.', sigRightId: 'NIP 1970', schoolName: 'OSIS Uji', requiredApprovals: 1, minWitnesses: 2, letterCode: 'SKP/OSIS' });
+  const d2 = (await agents.admin.get(`/api/violations/${vid}`)).body;
+  assert.deepEqual(d2.signatures.map((x) => [x.title, x.name, x.idNumber]), [['Ketua OSIS', 'Bapak ketua', ''], ['Pembina OSIS', 'Drs. Budi, M.Pd.', 'NIP 1970']]);
   const s2 = await request(app).get('/api/summary');
   assert.equal(s2.body.members.find((x) => x.id === t.id).points, before - 8, 'poin anggota ikut dikoreksi');
 });

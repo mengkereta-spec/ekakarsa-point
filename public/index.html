@@ -12,11 +12,17 @@
 
   <header class="bg-brandGreen text-white shadow-md sticky top-0 z-40">
     <div class="max-w-7xl mx-auto px-4 py-3 flex justify-between items-center gap-3">
-      <div class="flex items-center space-x-2 shrink-0">
-        <i class="fa-solid fa-star text-brandGold text-2xl"></i>
-        <h1 class="text-lg sm:text-xl font-bold tracking-wide whitespace-nowrap">EKAKARSA POINT</h1>
+      <div class="flex items-center gap-3 min-w-0">
+        <img src="/img/logo-osis.png" alt="Logo OSIS Kabinet Ekakarsa" class="w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-full bg-white">
+        <div class="min-w-0">
+          <h1 class="text-lg sm:text-xl font-bold tracking-wide whitespace-nowrap leading-tight">EKAKARSA POINT</h1>
+          <p class="text-[11px] text-white/80 truncate hidden sm:block">OSIS SMA Chartar Buana</p>
+        </div>
       </div>
-      <div id="adminStatus" class="text-xs bg-white/20 px-3 py-1 rounded-full font-medium truncate">Mode: Pengunjung</div>
+      <div class="flex items-center gap-3 min-w-0">
+        <div id="adminStatus" class="hidden sm:block text-xs bg-white/20 px-3 py-1 rounded-full font-medium truncate">Mode: Pengunjung</div>
+        <img src="/img/logo-sekolah.png" alt="Logo SMA Chartar Buana" class="w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-full bg-white">
+      </div>
     </div>
   </header>
 
@@ -272,7 +278,22 @@
           <div class="bg-white p-5 rounded-xl shadow-sm border space-y-4">
             <h4 class="font-bold text-gray-800 flex items-center gap-2"><i class="fa-solid fa-sliders text-brandGreen"></i> Pengaturan Sistem</h4>
             <form id="settingsForm" class="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-3xl">
-              <div class="sm:col-span-2"><label class="text-xs text-gray-500">Nama sekolah / organisasi (kop surat)</label><input name="schoolName" class="input mt-1" required maxlength="120"></div>
+              <div class="sm:col-span-2"><p class="text-xs font-semibold text-gray-600 uppercase">Kop surat</p></div>
+              <div class="sm:col-span-2"><label class="text-xs text-gray-500">Nama di kop surat</label><input name="schoolName" class="input mt-1" required maxlength="120" placeholder="cth: OSIS SMA Chartar Buana"></div>
+              <div class="sm:col-span-2"><label class="text-xs text-gray-500">Alamat (baris kedua kop surat)</label><textarea name="letterAddress" rows="2" class="input mt-1" maxlength="300"></textarea></div>
+              <div><label class="text-xs text-gray-500">Kota (sebelum tanggal surat)</label><input name="letterCity" class="input mt-1" maxlength="60" placeholder="cth: Jakarta"></div>
+              <div class="hidden sm:block"></div>
+              <div class="sm:col-span-2 pt-2"><p class="text-xs font-semibold text-gray-600 uppercase">Tanda tangan surat pelanggaran</p>
+                <p class="text-xs text-gray-400">Kosongkan nama agar terisi otomatis dari akun dengan peran yang sesuai (Pembina / Ketua OSIS).</p></div>
+              <div class="space-y-2 border rounded-lg p-3"><p class="text-xs font-semibold text-gray-500"><i class="fa-solid fa-arrow-down-left"></i> Kiri bawah</p>
+                <input name="sigLeftTitle" class="input" required maxlength="80" placeholder="Jabatan, cth: Pembina OSIS">
+                <input name="sigLeftName" class="input" maxlength="120" placeholder="Nama (opsional)">
+                <input name="sigLeftId" class="input" maxlength="60" placeholder="NIP / NIS (opsional)"></div>
+              <div class="space-y-2 border rounded-lg p-3"><p class="text-xs font-semibold text-gray-500"><i class="fa-solid fa-arrow-down-right"></i> Kanan bawah</p>
+                <input name="sigRightTitle" class="input" required maxlength="80" placeholder="Jabatan, cth: Ketua OSIS">
+                <input name="sigRightName" class="input" maxlength="120" placeholder="Nama (opsional)">
+                <input name="sigRightId" class="input" maxlength="60" placeholder="NIP / NIS (opsional)"></div>
+              <div class="sm:col-span-2 pt-2"><p class="text-xs font-semibold text-gray-600 uppercase">Aturan pelanggaran</p></div>
               <div><label class="text-xs text-gray-500">Jumlah persetujuan agar pelanggaran disahkan</label><input type="number" name="requiredApprovals" min="1" max="10" class="input mt-1" required></div>
               <div><label class="text-xs text-gray-500">Minimal saksi per laporan</label><input type="number" name="minWitnesses" min="2" max="10" class="input mt-1" required></div>
               <div class="sm:col-span-2"><label class="text-xs text-gray-500">Kode nomor surat pelanggaran</label><input name="letterCode" class="input mt-1" required maxlength="40" pattern="[A-Za-z0-9./\-]+">
