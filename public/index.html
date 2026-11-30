@@ -29,7 +29,6 @@
       <button data-tab="barang" class="tab-btn"><i class="fa-solid fa-boxes-stacked"></i> Barang</button>
       <button data-tab="piket" class="tab-btn"><i class="fa-solid fa-broom"></i> Piket</button>
       <button data-tab="pelanggaran" class="tab-btn staff-only hidden"><i class="fa-solid fa-gavel"></i> Pelanggaran <span id="pendingBadge" class="hidden ml-1 bg-red-600 text-white text-[10px] px-1.5 py-0.5 rounded-full"></span></button>
-      <button data-tab="riwayat" class="tab-btn"><i class="fa-solid fa-clock-rotate-left"></i> Riwayat</button>
       <button data-tab="admin" class="tab-btn"><i class="fa-solid fa-lock"></i> <span id="adminTabLabel">Akses Admin</span></button>
     </div>
   </nav>
@@ -60,8 +59,11 @@
     <section id="tab-anggota" class="space-y-6 hidden">
       <div class="flex justify-between items-center flex-col sm:flex-row gap-3">
         <h2 class="text-xl font-bold text-gray-800">Daftar Anggota OSIS</h2>
-        <div class="w-full sm:w-72">
-          <input type="search" id="searchAnggota" placeholder="Cari nama/kelas/divisi..." class="w-full px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brandGreen">
+        <div class="flex flex-wrap gap-2 w-full sm:w-auto">
+          <input type="search" id="searchAnggota" placeholder="Cari nama/kelas/divisi..." class="input sm:w-64">
+          <button data-action="open-member-form" class="btn-primary whitespace-nowrap admin-only hidden"><i class="fa-solid fa-user-plus"></i> Anggota</button>
+          <button data-action="open-import" class="btn-ghost whitespace-nowrap admin-only hidden"><i class="fa-solid fa-file-import"></i> Import Excel</button>
+          <a href="/api/export/members" class="btn-ghost whitespace-nowrap admin-only hidden"><i class="fa-solid fa-file-export"></i> Ekspor</a>
         </div>
       </div>
       <div class="bg-white rounded-xl shadow-sm overflow-hidden">
@@ -81,13 +83,31 @@
 
     <!-- DIVISI -->
     <section id="tab-divisi" class="space-y-6 hidden">
-      <h2 class="text-xl font-bold text-gray-800">Daftar Divisi Organisasi</h2>
+      <div class="flex justify-between items-center gap-3">
+        <h2 class="text-xl font-bold text-gray-800">Daftar Divisi Organisasi</h2>
+        <button data-action="open-division-form" class="btn-primary whitespace-nowrap admin-only hidden"><i class="fa-solid fa-folder-plus"></i> Divisi</button>
+      </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4" id="gridDivisi"></div>
     </section>
 
     <!-- PROKER -->
     <section id="tab-proker" class="space-y-6 hidden">
-      <h2 class="text-xl font-bold text-gray-800">Program Kerja Per Divisi</h2>
+      <div class="flex justify-between items-center flex-col sm:flex-row gap-3">
+        <div>
+          <h2 class="text-xl font-bold text-gray-800">Program Kerja Per Divisi</h2>
+          <p class="text-xs text-gray-500 mt-1">Status pelaksanaan: belum / tidak / sudah terlaksana.</p>
+        </div>
+        <div class="flex gap-2 w-full sm:w-auto">
+          <select id="prokerFilter" class="input sm:w-52">
+            <option value="">Semua status</option>
+            <option value="belum">Belum terlaksana</option>
+            <option value="sudah">Sudah terlaksana</option>
+            <option value="tidak">Tidak terlaksana</option>
+          </select>
+          <button data-action="open-program-form" class="btn-primary whitespace-nowrap admin-only hidden"><i class="fa-solid fa-plus"></i> Proker</button>
+        </div>
+      </div>
+      <div id="prokerStats" class="grid grid-cols-3 gap-4"></div>
       <div class="space-y-4" id="listProker"></div>
     </section>
 
@@ -185,17 +205,6 @@
       <div id="listViolations" class="space-y-3"></div>
     </section>
 
-    <!-- RIWAYAT -->
-    <section id="tab-riwayat" class="space-y-6 hidden">
-      <div class="flex justify-between items-center flex-col sm:flex-row gap-3">
-        <h2 class="text-xl font-bold text-gray-800">Riwayat Perubahan & Aktivitas</h2>
-        <select id="historyFilter" class="w-full sm:w-72 px-3 py-2 border rounded-lg text-sm bg-white"><option value="">Semua anggota</option></select>
-      </div>
-      <div class="bg-white rounded-xl shadow-sm p-4">
-        <div id="listRiwayat" class="space-y-3"></div>
-      </div>
-    </section>
-
     <!-- ADMIN -->
     <section id="tab-admin" class="space-y-6 hidden">
       <div id="adminLoginBox" class="max-w-md mx-auto bg-white p-8 rounded-xl shadow-sm border text-center space-y-4">
@@ -225,88 +234,61 @@
         </div>
 
         <div id="approverInfo" class="hidden bg-amber-50 border border-amber-200 p-4 rounded-xl text-sm text-amber-800">
-          <i class="fa-solid fa-circle-info"></i> Sebagai <b id="approverRole"></b>, Anda dapat membuat laporan pelanggaran dan menyetujui/menolak laporan di tab <b>Pelanggaran</b>.
+          <i class="fa-solid fa-circle-info"></i> Sebagai <b id="approverRole"></b>, Anda dapat membuat laporan pelanggaran dan menyetujui/menolak laporan di tab <b>Pelanggaran</b>.<span id="editorNote" class="hidden"> Anda juga dapat mengedit surat pelanggaran (nomor surat, tanggal, poin, saksi).</span>
         </div>
 
-        <div class="admin-only hidden space-y-6">
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <!-- Tambah anggota -->
-            <div class="bg-white p-5 rounded-xl shadow-sm border space-y-4">
-              <h4 class="font-bold text-gray-800 flex items-center gap-2"><i class="fa-solid fa-user-plus text-brandGreen"></i> Tambah Anggota</h4>
-              <form id="addMemberForm" class="space-y-3">
-                <input type="text" name="name" placeholder="Nama Anggota" class="input" required maxlength="120">
-                <div class="grid grid-cols-2 gap-3">
-                  <input type="text" name="kelas" placeholder="Kelas (cth: X / XI)" class="input" maxlength="20">
-                  <input type="number" name="points" placeholder="Poin Awal" class="input" value="0" required>
-                </div>
-                <select name="divisionId" class="input division-select"></select>
-                <input type="text" name="jabatan" placeholder="Jabatan (cth: Anggota / Ketua Divisi)" class="input" value="Anggota" maxlength="60">
-                <button type="submit" class="btn-primary w-full">Tambah Anggota</button>
-              </form>
-            </div>
+        <!-- Submenu panel -->
+        <nav id="panelNav" class="flex flex-wrap gap-2 bg-white p-2 rounded-xl shadow-sm border">
+          <button data-sub="akun" class="tab-btn sub-btn admin-only hidden"><i class="fa-solid fa-id-badge"></i> Akun Pengelola</button>
+          <button data-sub="riwayat" class="tab-btn sub-btn"><i class="fa-solid fa-clock-rotate-left"></i> Riwayat</button>
+          <button data-sub="pengaturan" class="tab-btn sub-btn admin-only hidden"><i class="fa-solid fa-gear"></i> Pengaturan</button>
+        </nav>
 
-            <!-- Import Excel -->
-            <div class="bg-white p-5 rounded-xl shadow-sm border space-y-4">
-              <h4 class="font-bold text-gray-800 flex items-center gap-2"><i class="fa-solid fa-file-excel text-brandGreen"></i> Import Anggota dari Excel</h4>
-              <p class="text-xs text-gray-500">Kolom yang dibaca: <b>Nama</b> (wajib), Kelas, Divisi, Jabatan, Poin. Anggota baru dibuat otomatis; divisi yang belum ada juga dibuat otomatis.</p>
-              <form id="importForm" class="space-y-3">
-                <input type="file" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="block w-full text-sm text-gray-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-green-50 file:text-brandGreen file:font-medium" required>
-                <label class="flex items-center gap-2 text-sm text-gray-600"><input type="checkbox" name="update" class="rounded"> Perbarui divisi/jabatan anggota yang sudah ada</label>
-                <div class="flex gap-2">
-                  <button type="submit" class="btn-primary flex-1">Pratinjau Import</button>
-                  <a href="/api/import/template" class="px-4 py-2 border rounded-lg text-sm text-gray-600 hover:bg-gray-100 whitespace-nowrap"><i class="fa-solid fa-download"></i> Template</a>
-                </div>
-              </form>
-              <a href="/api/export/members" class="text-xs text-brandGreen hover:underline"><i class="fa-solid fa-file-export"></i> Ekspor data anggota ke Excel</a>
+        <!-- Akun pengelola -->
+        <div id="sub-akun" class="sub-panel hidden bg-white p-5 rounded-xl shadow-sm border space-y-4">
+          <div class="flex justify-between items-center gap-3">
+            <div>
+              <h4 class="font-bold text-gray-800">Akun Pengelola</h4>
+              <p class="text-xs text-gray-500">Admin, Pembina, Ketua, dan Calon Ketua OSIS.</p>
             </div>
-
-            <!-- Divisi -->
-            <div class="bg-white p-5 rounded-xl shadow-sm border space-y-4">
-              <h4 class="font-bold text-gray-800 flex items-center gap-2"><i class="fa-solid fa-folder-plus text-brandGreen"></i> Tambah Divisi</h4>
-              <form id="addDivisionForm" class="space-y-3">
-                <input type="text" name="name" placeholder="Nama Divisi Baru" class="input" required maxlength="80">
-                <button type="submit" class="btn-primary w-full">Tambah Divisi</button>
-              </form>
-              <div class="pt-2">
-                <label class="text-xs text-gray-500 font-medium">Hapus Divisi:</label>
-                <div class="flex gap-2 mt-1">
-                  <select id="delDivisiSelect" class="input division-select-plain"></select>
-                  <button data-action="delete-division" class="btn-danger">Hapus</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Proker -->
-            <div class="bg-white p-5 rounded-xl shadow-sm border space-y-4">
-              <h4 class="font-bold text-gray-800 flex items-center gap-2"><i class="fa-solid fa-list-check text-brandGreen"></i> Tambah Program Kerja</h4>
-              <form id="addProgramForm" class="space-y-3">
-                <select name="divisionId" class="input division-select-plain" required></select>
-                <input type="text" name="name" placeholder="Nama Program Kerja" class="input" required maxlength="200">
-                <button type="submit" class="btn-primary w-full">Tambah Proker</button>
-              </form>
-              <p class="text-xs text-gray-400">Hapus proker langsung dari tab Program Kerja.</p>
-            </div>
+            <button data-action="open-user-form" class="btn-primary whitespace-nowrap"><i class="fa-solid fa-plus"></i> Akun</button>
           </div>
+          <div id="listUsers" class="divide-y text-sm"></div>
+        </div>
 
-          <!-- Akun pengelola -->
+        <!-- Riwayat -->
+        <div id="sub-riwayat" class="sub-panel hidden space-y-4">
+          <div class="flex justify-between items-center flex-col sm:flex-row gap-3">
+            <h4 class="font-bold text-gray-800">Riwayat Perubahan &amp; Aktivitas</h4>
+            <select id="historyFilter" class="input sm:w-72"><option value="">Semua anggota</option></select>
+          </div>
+          <div class="bg-white rounded-xl shadow-sm border p-4">
+            <div id="listRiwayat" class="space-y-3"></div>
+          </div>
+        </div>
+
+        <!-- Pengaturan (teknis) -->
+        <div id="sub-pengaturan" class="sub-panel hidden space-y-6">
           <div class="bg-white p-5 rounded-xl shadow-sm border space-y-4">
-            <h4 class="font-bold text-gray-800 flex items-center gap-2"><i class="fa-solid fa-id-badge text-brandGreen"></i> Akun Pengelola (Admin / Pembina / Ketua / Calon Ketua)</h4>
-            <form id="addUserForm" class="grid grid-cols-1 sm:grid-cols-5 gap-3">
-              <input type="text" name="name" placeholder="Nama lengkap" class="input" required maxlength="120">
-              <input type="text" name="username" placeholder="Username" class="input" required pattern="[a-z0-9._\-]{3,32}" title="3-32 karakter: huruf kecil, angka, titik, minus, garis bawah">
-              <select name="role" class="input" required>
-                <option value="pembina">Pembina OSIS</option>
-                <option value="ketua">Ketua OSIS</option>
-                <option value="calon_ketua">Calon Ketua OSIS</option>
-                <option value="admin">Admin</option>
-              </select>
-              <input type="password" name="password" placeholder="Password (min. 8)" class="input" required minlength="8" autocomplete="new-password">
-              <button type="submit" class="btn-primary">Buat Akun</button>
+            <h4 class="font-bold text-gray-800 flex items-center gap-2"><i class="fa-solid fa-sliders text-brandGreen"></i> Pengaturan Sistem</h4>
+            <form id="settingsForm" class="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-3xl">
+              <div class="sm:col-span-2"><label class="text-xs text-gray-500">Nama sekolah / organisasi (kop surat)</label><input name="schoolName" class="input mt-1" required maxlength="120"></div>
+              <div><label class="text-xs text-gray-500">Jumlah persetujuan agar pelanggaran disahkan</label><input type="number" name="requiredApprovals" min="1" max="10" class="input mt-1" required></div>
+              <div><label class="text-xs text-gray-500">Minimal saksi per laporan</label><input type="number" name="minWitnesses" min="2" max="10" class="input mt-1" required></div>
+              <div class="sm:col-span-2"><label class="text-xs text-gray-500">Kode nomor surat pelanggaran</label><input name="letterCode" class="input mt-1" required maxlength="40" pattern="[A-Za-z0-9./\-]+">
+                <p class="text-xs text-gray-400 mt-1">Contoh nomor surat berikutnya: <b id="letterPreview"></b></p></div>
+              <div class="sm:col-span-2 flex justify-end"><button type="submit" class="btn-primary">Simpan Pengaturan</button></div>
             </form>
-            <div id="listUsers" class="divide-y text-sm"></div>
           </div>
 
-          <!-- Reset -->
+          <div class="bg-white p-5 rounded-xl shadow-sm border space-y-3">
+            <h4 class="font-bold text-gray-800 flex items-center gap-2"><i class="fa-solid fa-database text-brandGreen"></i> Data &amp; Template</h4>
+            <div class="flex flex-wrap gap-2">
+              <a href="/api/export/members" class="btn-ghost"><i class="fa-solid fa-file-export"></i> Ekspor anggota (.xlsx)</a>
+              <a href="/api/import/template" class="btn-ghost"><i class="fa-solid fa-download"></i> Template import</a>
+            </div>
+          </div>
+
           <div class="bg-red-50 border border-red-200 p-5 rounded-xl space-y-3">
             <h4 class="font-bold text-red-700 flex items-center gap-2"><i class="fa-solid fa-triangle-exclamation"></i> Zona Berbahaya (Reset Poin)</h4>
             <p class="text-xs text-red-600">Mengembalikan poin <b>seluruh anggota</b> menjadi 0. Data anggota, divisi, dan proker tidak dihapus, dan setiap perubahan tetap tercatat di Riwayat. Ketik <b>RESET</b> dan masukkan password Anda.</p>

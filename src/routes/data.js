@@ -2,7 +2,8 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const { z } = require('zod');
 const { query, tx } = require('../db');
-const { requireAdmin, ROLES, ROLE_LABEL } = require('../auth');
+const { requireAdmin, requireAuth, ROLES, ROLE_LABEL } = require('../auth');
+const { getSettings, saveSettings } = require('../settings');
 const { wrap, parseBody, idParam, HttpError, logHistory } = require('../util');
 
 const router = express.Router();
@@ -15,7 +16,7 @@ const MEMBER_SELECT = `
   SELECT m.id, m.name, m.kelas, m.jabatan, m.points, m.division_id, d.name AS division
   FROM members m LEFT JOIN divisions d ON d.id = m.division_id`;
 
-/* ---------------- Baca (publik, read-only) ---------------- */
+/* ---------------- Baca ---------------- */
 
 router.get('/summary', wrap(async (_req, res) => {
   const [members, divisions, programs] = await Promise.all([
@@ -24,12 +25,13 @@ router.get('/summary', wrap(async (_req, res) => {
              COALESCE(sum(m.points),0)::int AS total_points
            FROM divisions d LEFT JOIN members m ON m.division_id = d.id
            GROUP BY d.id ORDER BY d.id`),
-    query('SELECT id, division_id, name, created_at FROM programs ORDER BY created_at'),
+    query('SELECT id, division_id, name, status, note, created_at FROM programs ORDER BY created_at'),
   ]);
   res.json({ members: members.rows, divisions: divisions.rows, programs: programs.rows });
 }));
 
-router.get('/history', wrap(async (req, res) => {
+// Riwayat hanya untuk pengelola yang sudah masuk.
+router.get('/history', requireAuth, wrap(async (req, res) => {
   const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 200));
   const params = [limit];
   let where = '';
@@ -54,6 +56,25 @@ router.post('/divisions', requireAdmin, wrap(async (req, res) => {
   res.status(201).json(out);
 }));
 
+router.put('/divisions/:id', requireAdmin, wrap(async (req, res) => {
+  const id = idParam(req.params.id);
+  const body = parseBody(z.object({ name: name('Nama divisi', 80) }), req.body);
+  const out = await tx(async (db) => {
+    const old = (await db.query('SELECT name FROM divisions WHERE id=$1 FOR UPDATE', [id])).rows[0];
+    if (!old) throw new HttpError(404, 'Divisi tidak ditemukan.');
+    let r;
+    try {
+      r = await db.query('UPDATE divisions SET name=$1 WHERE id=$2 RETURNING *', [body.name, id]);
+    } catch (e) {
+      if (e.code === '23505') throw new HttpError(409, 'Divisi dengan nama tersebut sudah ada.');
+      throw e;
+    }
+    if (old.name !== body.name) await logHistory(db, { action: 'divisi_ubah', description: `Mengganti nama divisi "${old.name}" menjadi "${body.name}"`, actor: actor(req) });
+    return r.rows[0];
+  });
+  res.json(out);
+}));
+
 router.delete('/divisions/:id', requireAdmin, wrap(async (req, res) => {
   const id = idParam(req.params.id);
   await tx(async (db) => {
@@ -66,16 +87,46 @@ router.delete('/divisions/:id', requireAdmin, wrap(async (req, res) => {
 
 /* ---------------- Program kerja ---------------- */
 
+const PROGRAM_STATUS = { belum: 'Belum terlaksana', tidak: 'Tidak terlaksana', sudah: 'Sudah terlaksana' };
+const programSchema = z.object({
+  divisionId: z.coerce.number().int().positive('Pilih divisi'),
+  name: name('Nama proker', 200),
+  status: z.enum(['belum', 'tidak', 'sudah'], { message: 'Status proker tidak valid' }).default('belum'),
+  note: z.string().trim().max(500, 'Keterangan terlalu panjang').default(''),
+});
+
 router.post('/programs', requireAdmin, wrap(async (req, res) => {
-  const body = parseBody(z.object({ divisionId: z.coerce.number().int().positive('Pilih divisi'), name: name('Nama proker', 200) }), req.body);
+  const body = parseBody(programSchema, req.body);
   const out = await tx(async (db) => {
     const d = await db.query('SELECT name FROM divisions WHERE id=$1', [body.divisionId]);
     if (!d.rows[0]) throw new HttpError(404, 'Divisi tidak ditemukan.');
-    const { rows } = await db.query('INSERT INTO programs (division_id, name) VALUES ($1,$2) RETURNING *', [body.divisionId, body.name]);
-    await logHistory(db, { action: 'proker_tambah', description: `Menambahkan proker "${body.name}" di ${d.rows[0].name}`, actor: actor(req) });
+    const { rows } = await db.query('INSERT INTO programs (division_id, name, status, note) VALUES ($1,$2,$3,$4) RETURNING *',
+      [body.divisionId, body.name, body.status, body.note]);
+    await logHistory(db, { action: 'proker_tambah', description: `Menambahkan proker "${body.name}" di ${d.rows[0].name} (${PROGRAM_STATUS[body.status]})`, actor: actor(req) });
     return rows[0];
   });
   res.status(201).json(out);
+}));
+
+router.put('/programs/:id', requireAdmin, wrap(async (req, res) => {
+  const id = idParam(req.params.id);
+  const body = parseBody(programSchema, req.body);
+  const out = await tx(async (db) => {
+    const old = (await db.query('SELECT * FROM programs WHERE id=$1 FOR UPDATE', [id])).rows[0];
+    if (!old) throw new HttpError(404, 'Proker tidak ditemukan.');
+    const d = await db.query('SELECT name FROM divisions WHERE id=$1', [body.divisionId]);
+    if (!d.rows[0]) throw new HttpError(404, 'Divisi tidak ditemukan.');
+    const { rows } = await db.query('UPDATE programs SET division_id=$1, name=$2, status=$3, note=$4 WHERE id=$5 RETURNING *',
+      [body.divisionId, body.name, body.status, body.note, id]);
+    const changes = [];
+    if (old.name !== body.name) changes.push(`nama "${old.name}" → "${body.name}"`);
+    if (old.status !== body.status) changes.push(`status ${PROGRAM_STATUS[old.status]} → ${PROGRAM_STATUS[body.status]}`);
+    if (old.division_id !== body.divisionId) changes.push(`pindah ke ${d.rows[0].name}`);
+    if (old.note !== body.note) changes.push('keterangan');
+    await logHistory(db, { action: 'proker_ubah', description: `Memperbarui proker "${body.name}"${changes.length ? `: ${changes.join(', ')}` : ''}`, actor: actor(req) });
+    return rows[0];
+  });
+  res.json(out);
 }));
 
 router.delete('/programs/:id', requireAdmin, wrap(async (req, res) => {
@@ -230,6 +281,27 @@ router.delete('/users/:id', requireAdmin, wrap(async (req, res) => {
     await logHistory(db, { action: 'akun_hapus', description: `Menghapus akun ${ROLE_LABEL[rows[0].role]} "${rows[0].display_name}"`, actor: actor(req) });
   });
   res.json({ ok: true });
+}));
+
+/* ---------------- Pengaturan teknis ---------------- */
+
+router.get('/settings', requireAdmin, wrap(async (_req, res) => {
+  res.json(await getSettings());
+}));
+
+router.put('/settings', requireAdmin, wrap(async (req, res) => {
+  const body = parseBody(z.object({
+    schoolName: name('Nama sekolah/organisasi', 120),
+    requiredApprovals: z.coerce.number().int().min(1, 'Jumlah persetujuan minimal 1').max(10, 'Jumlah persetujuan maksimal 10'),
+    minWitnesses: z.coerce.number().int().min(2, 'Minimal saksi tidak boleh kurang dari 2').max(10, 'Minimal saksi maksimal 10'),
+    letterCode: z.string().trim().min(1, 'Kode surat wajib diisi').max(40, 'Kode surat terlalu panjang')
+      .regex(/^[A-Za-z0-9./-]+$/, 'Kode surat hanya boleh huruf, angka, titik, minus, dan garis miring'),
+  }), req.body);
+  await tx(async (db) => {
+    await saveSettings(db, body);
+    await logHistory(db, { action: 'pengaturan_ubah', description: `Mengubah pengaturan: nama "${body.schoolName}", ${body.requiredApprovals} persetujuan, min. ${body.minWitnesses} saksi, kode surat ${body.letterCode}`, actor: actor(req) });
+  });
+  res.json(await getSettings());
 }));
 
 module.exports = router;

@@ -1,0 +1,33 @@
+// Pengaturan teknis yang bisa diubah admin dari menu Pengaturan.
+// Nilai disimpan di tabel `settings`; jika belum diisi, memakai nilai dari environment (config.js).
+const { query } = require('./db');
+const config = require('./config');
+
+const DEFS = {
+  schoolName: { key: 'school_name', def: () => config.schoolName, parse: (v) => v },
+  requiredApprovals: { key: 'required_approvals', def: () => config.requiredApprovals, parse: (v) => Math.max(1, Number(v) || 1) },
+  minWitnesses: { key: 'min_witnesses', def: () => config.minWitnesses, parse: (v) => Math.max(2, Number(v) || 2) },
+  letterCode: { key: 'letter_code', def: () => 'SKP/OSIS', parse: (v) => v },
+};
+
+async function getSettings(db = { query }) {
+  const { rows } = await db.query('SELECT key, value FROM settings WHERE key = ANY($1)', [Object.values(DEFS).map((d) => d.key)]);
+  const stored = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  const out = {};
+  for (const [name, d] of Object.entries(DEFS)) {
+    out[name] = stored[d.key] != null && stored[d.key] !== '' ? d.parse(stored[d.key]) : d.def();
+  }
+  return out;
+}
+
+async function saveSettings(db, values) {
+  for (const [name, value] of Object.entries(values)) {
+    const d = DEFS[name];
+    if (!d || value === undefined) continue;
+    await db.query(
+      'INSERT INTO settings (key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value',
+      [d.key, String(value)]);
+  }
+}
+
+module.exports = { getSettings, saveSettings };

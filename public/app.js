@@ -13,12 +13,13 @@
 
   const state = {
     me: null, members: [], divisions: [], programs: [], history: [], violations: [], users: [],
-    vconfig: null, tab: 'dashboard',
+    vconfig: null, tab: 'dashboard', sub: null, settings: null,
     items: [], activeLoans: [], returnedLoans: [],
     schedule: [], attendance: null, recap: [], attDirty: false,
   };
   const isAdmin = () => state.me?.role === 'admin';
   const isApprover = () => ['pembina', 'ketua', 'calon_ketua'].includes(state.me?.role);
+  const canEditViolation = () => ['admin', 'pembina'].includes(state.me?.role);
 
   /* ---------------- API ---------------- */
   async function api(method, url, body) {
@@ -52,6 +53,7 @@
     Object.assign(state, { members: s.members, divisions: s.divisions, programs: s.programs });
   }
   async function loadHistory() {
+    if (!state.me) { state.history = []; return; }
     const m = $('#historyFilter').value;
     state.history = (await api('GET', `/api/history?limit=300${m ? `&member=${m}` : ''}`)).history;
   }
@@ -77,16 +79,17 @@
     if (!state.attDirty) state.attendance = a;
   }
   async function loadUsers() { state.users = isAdmin() ? (await api('GET', '/api/users')).users : []; }
+  async function loadSettings() { state.settings = isAdmin() ? await api('GET', '/api/settings') : null; }
 
   async function refresh() {
-    await Promise.all([loadSummary(), loadHistory(), loadViolations(), loadUsers(), loadItems(), loadPiket()]);
+    await Promise.all([loadSummary(), loadHistory(), loadViolations(), loadUsers(), loadSettings(), loadItems(), loadPiket()]);
     renderAll();
   }
 
   /* ---------------- Render ---------------- */
   function renderAll() {
     populateSelects();
-    renderDashboard(); renderAnggota(); renderDivisi(); renderProker(); renderRiwayat(); renderViolations(); renderUsers();
+    renderDashboard(); renderAnggota(); renderDivisi(); renderProker(); renderRiwayat(); renderViolations(); renderUsers(); renderSettings();
     renderBarang(); renderPiket();
   }
 
@@ -104,7 +107,7 @@
     const admin = isAdmin();
     $('#tableAnggota').innerHTML = list.length ? list.map((m) => `
       <tr class="hover:bg-gray-50">
-        <td class="p-3 font-medium text-gray-800"><button class="hover:text-brandGreen hover:underline text-left" data-action="member-history" data-id="${m.id}">${esc(m.name)}</button></td>
+        <td class="p-3 font-medium text-gray-800">${state.me ? `<button class="hover:text-brandGreen hover:underline text-left" title="Lihat riwayat" data-action="member-history" data-id="${m.id}">${esc(m.name)}</button>` : esc(m.name)}</td>
         <td class="p-3 text-gray-600">${esc(m.kelas || '-')}</td>
         <td class="p-3 text-gray-600">${esc(m.division || 'Tanpa Divisi')}</td>
         <td class="p-3 text-gray-600">${esc(m.jabatan)}</td>
@@ -118,32 +121,60 @@
   }
 
   function renderDivisi() {
+    const admin = isAdmin();
     $('#gridDivisi').innerHTML = state.divisions.map((d) => {
       const members = state.members.filter((m) => m.division_id === d.id);
       const progs = state.programs.filter((p) => p.division_id === d.id).length;
       return `<div class="bg-white p-5 rounded-xl shadow-sm border hover:shadow-md transition space-y-3">
         <div class="flex items-center gap-3">
           <div class="w-10 h-10 rounded-lg bg-green-50 text-brandGreen flex items-center justify-center"><i class="fa-solid fa-sitemap"></i></div>
-          <div class="min-w-0"><h3 class="font-bold text-gray-800 truncate">${esc(d.name)}</h3>
+          <div class="min-w-0 flex-1"><h3 class="font-bold text-gray-800 truncate">${esc(d.name)}</h3>
           <p class="text-xs text-gray-500">${d.member_count} anggota &middot; ${progs} proker &middot; ${d.total_points} poin</p></div>
+          ${admin ? `<div class="shrink-0 whitespace-nowrap">
+            <button class="icon-btn text-sky-600 hover:bg-sky-50" title="Ganti nama divisi" data-action="edit-division" data-id="${d.id}"><i class="fa-solid fa-pen"></i></button>
+            <button class="icon-btn text-red-600 hover:bg-red-50" title="Hapus divisi" data-action="delete-division" data-id="${d.id}"><i class="fa-solid fa-trash"></i></button>
+          </div>` : ''}
         </div>
         ${members.length ? `<ul class="text-xs text-gray-600 space-y-1">${members.map((m) => `<li class="flex justify-between gap-2"><span class="truncate">${esc(m.name)} <span class="text-gray-400">(${esc(m.jabatan)})</span></span><b class="${pointClass(m.points)}">${m.points}</b></li>`).join('')}</ul>` : '<p class="text-xs text-gray-400">Belum ada anggota</p>'}
       </div>`;
     }).join('') || '<p class="text-gray-400">Belum ada divisi</p>';
   }
 
+  const PROKER = {
+    belum: ['Belum terlaksana', 'bg-amber-100 text-amber-700', 'fa-hourglass-half text-amber-500'],
+    sudah: ['Sudah terlaksana', 'bg-green-100 text-brandGreen', 'fa-circle-check text-brandGreen'],
+    tidak: ['Tidak terlaksana', 'bg-red-100 text-red-700', 'fa-circle-xmark text-red-500'],
+  };
+  const prokerOf = (p) => PROKER[p.status] || PROKER.belum;
+
   function renderProker() {
     const admin = isAdmin();
+    const f = $('#prokerFilter').value;
+    $('#prokerStats').innerHTML = ['sudah', 'belum', 'tidak'].map((k) => {
+      const [label, cls] = PROKER[k];
+      return `<div class="bg-white p-4 rounded-xl shadow-sm border"><p class="text-xs text-gray-500 uppercase">${label}</p>
+        <p class="text-2xl font-bold"><span class="chip ${cls} text-base px-3">${state.programs.filter((p) => p.status === k).length}</span></p></div>`;
+    }).join('');
     $('#listProker').innerHTML = state.divisions.map((d) => {
-      const progs = state.programs.filter((p) => p.division_id === d.id);
+      const progs = state.programs.filter((p) => p.division_id === d.id && (!f || p.status === f));
+      if (f && !progs.length) return '';
       return `<div class="bg-white rounded-xl shadow-sm border p-5">
         <h3 class="font-bold text-gray-800 mb-3 flex items-center gap-2"><i class="fa-solid fa-folder-open text-brandGold"></i> ${esc(d.name)}</h3>
-        ${progs.length ? `<ul class="space-y-2">${progs.map((p) => `<li class="flex items-center justify-between gap-2 bg-gray-50 px-3 py-2 rounded-lg text-sm">
-          <span><i class="fa-solid fa-circle-check text-brandGreen mr-2"></i>${esc(p.name)}</span>
-          ${admin ? `<button class="icon-btn text-red-600 hover:bg-red-50" title="Hapus proker" data-action="delete-program" data-id="${p.id}"><i class="fa-solid fa-trash"></i></button>` : ''}
-        </li>`).join('')}</ul>` : '<p class="text-sm text-gray-400">Belum ada program kerja</p>'}
+        ${progs.length ? `<ul class="space-y-2">${progs.map((p) => {
+          const [label, cls, icon] = prokerOf(p);
+          return `<li class="flex items-start justify-between gap-2 bg-gray-50 px-3 py-2 rounded-lg text-sm">
+          <div class="min-w-0">
+            <p><i class="fa-solid ${icon} mr-2"></i>${esc(p.name)} <span class="chip ${cls} ml-1">${label}</span></p>
+            ${p.note ? `<p class="text-xs text-gray-500 mt-1 ml-6">Keterangan: ${esc(p.note)}</p>` : ''}
+          </div>
+          ${admin ? `<div class="shrink-0 whitespace-nowrap">
+            <button class="icon-btn text-sky-600 hover:bg-sky-50" title="Edit proker / ubah status" data-action="edit-program" data-id="${p.id}"><i class="fa-solid fa-pen"></i></button>
+            <button class="icon-btn text-red-600 hover:bg-red-50" title="Hapus proker" data-action="delete-program" data-id="${p.id}"><i class="fa-solid fa-trash"></i></button>
+          </div>` : ''}
+        </li>`;
+        }).join('')}</ul>` : '<p class="text-sm text-gray-400">Belum ada program kerja</p>'}
       </div>`;
-    }).join('');
+    }).join('') || '<p class="text-center text-gray-400 py-6 bg-white rounded-xl border">Tidak ada proker dengan status ini</p>';
   }
 
   const HISTORY_ICON = {
@@ -193,6 +224,7 @@
         </div>
         <div class="flex gap-2 shrink-0">
           <button class="btn-ghost" data-action="violation-detail" data-id="${v.id}">Detail</button>
+          ${canEditViolation() ? `<button class="btn-ghost text-sky-700" data-action="edit-violation" data-id="${v.id}" title="Edit"><i class="fa-solid fa-pen"></i></button>` : ''}
           ${v.status === 'approved' ? `<a class="btn-primary" href="/surat/${v.id}" target="_blank" rel="noopener"><i class="fa-solid fa-print"></i> Surat</a>` : ''}
         </div>
       </div>`;
@@ -205,6 +237,19 @@
       <div><b>${esc(u.name)}</b> <span class="text-gray-400">@${esc(u.username)}</span> <span class="chip bg-green-50 text-brandGreen ml-1">${esc(u.roleLabel)}</span></div>
       ${u.id === state.me.id ? '<span class="text-xs text-gray-400">Akun Anda</span>' : `<button class="icon-btn text-red-600 hover:bg-red-50" title="Hapus akun" data-action="delete-user" data-id="${u.id}"><i class="fa-solid fa-trash"></i></button>`}
     </div>`).join('');
+  }
+
+  const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+  function updateLetterPreview() {
+    const code = $('#settingsForm').letterCode.value.trim() || 'SKP/OSIS';
+    const now = new Date();
+    $('#letterPreview').textContent = `001/${code}/${ROMAN[now.getMonth()]}/${now.getFullYear()}`;
+  }
+  function renderSettings() {
+    const s = state.settings; const form = $('#settingsForm');
+    if (!s || form.dataset.dirty === '1') return;
+    for (const k of ['schoolName', 'requiredApprovals', 'minWitnesses', 'letterCode']) form[k].value = s[k];
+    updateLetterPreview();
   }
 
   function populateSelects() {
@@ -225,9 +270,11 @@
     $$('.admin-only').forEach((el) => el.classList.toggle('hidden', !isAdmin()));
     $$('.staff-only').forEach((el) => el.classList.toggle('hidden', !me));
     $('#approverInfo').classList.toggle('hidden', !isApprover());
+    $('#editorNote').classList.toggle('hidden', state.me?.role !== 'pembina');
+    if (me) switchSub(state.sub);
     if (me) {
       $('#panelTitle').textContent = `Panel ${me.roleLabel}`;
-      $('#panelSubtitle').textContent = isAdmin() ? 'Kelola anggota, poin, divisi, program kerja, barang, piket, dan akun' : 'Kelola laporan pelanggaran';
+      $('#panelSubtitle').textContent = isAdmin() ? 'Akun pengelola, riwayat aktivitas, dan pengaturan sistem. Tambah/edit data dilakukan di menu masing-masing.' : 'Riwayat aktivitas & laporan pelanggaran';
       $('#approverRole').textContent = me.roleLabel;
     }
     if (!me && state.tab === 'pelanggaran') switchTab('dashboard');
@@ -236,8 +283,18 @@
   function switchTab(tab) {
     state.tab = tab;
     $$('main > section').forEach((s) => s.classList.toggle('hidden', s.id !== `tab-${tab}`));
-    $$('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    $$('#tabs .tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     try { sessionStorage.setItem('ep_tab', tab); } catch (_) { /* abaikan */ }
+  }
+
+  // Submenu di Panel Pengelola. Menu khusus admin disembunyikan untuk peran lain.
+  function switchSub(sub) {
+    const allowed = $$('.sub-btn').filter((b) => !b.classList.contains('hidden')).map((b) => b.dataset.sub);
+    if (!allowed.includes(sub)) sub = isAdmin() ? 'akun' : 'riwayat';
+    state.sub = sub;
+    $$('.sub-panel').forEach((p) => p.classList.toggle('hidden', p.id !== `sub-${sub}`));
+    $$('.sub-btn').forEach((b) => b.classList.toggle('active', b.dataset.sub === sub));
+    try { sessionStorage.setItem('ep_sub', sub); } catch (_) { /* abaikan */ }
   }
 
   /* ---------------- Modal ---------------- */
@@ -309,7 +366,7 @@
 
   function openMemberHistory(id) {
     $('#historyFilter').value = String(id);
-    switchTab('riwayat');
+    switchTab('admin'); switchSub('riwayat');
     run(null, async () => { await loadHistory(); renderRiwayat(); });
   }
 
@@ -345,16 +402,72 @@
   }
 
   /* ---------- Pelanggaran ---------- */
-  function memberOptions(exclude) {
+  function memberOptions(exclude, selected) {
     return [...state.members].sort((a, b) => a.name.localeCompare(b.name)).filter((m) => m.id !== exclude)
-      .map((m) => `<option value="${m.id}">${esc(m.name)}${m.kelas ? ` (${esc(m.kelas)})` : ''}</option>`).join('');
+      .map((m) => `<option value="${m.id}" ${m.id === selected ? 'selected' : ''}>${esc(m.name)}${m.kelas ? ` (${esc(m.kelas)})` : ''}</option>`).join('');
   }
-  function witnessRow(i) {
+  // w (opsional) = saksi yang sudah ada, untuk form edit.
+  function witnessRow(i, w) {
+    const fromMember = w?.member_id && memberById(w.member_id);
+    const manual = w && !fromMember ? `${w.name}${w.info ? `, ${w.info}` : ''}` : '';
     return `<div class="witness grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-center border rounded-lg p-2">
-      <select name="w_member_${i}" class="input"><option value="">— Saksi dari anggota OSIS —</option>${memberOptions()}</select>
-      <input name="w_name_${i}" class="input" placeholder="atau nama saksi lain + keterangan (cth: Bu Sri, Guru BK)" maxlength="240">
+      <select name="w_member_${i}" class="input"><option value="">— Saksi dari anggota OSIS —</option>${memberOptions(undefined, fromMember ? w.member_id : null)}</select>
+      <input name="w_name_${i}" class="input" placeholder="atau nama saksi lain + keterangan (cth: Bu Sri, Guru BK)" maxlength="240" value="${esc(manual)}">
       <button type="button" class="icon-btn text-red-600 hover:bg-red-50" data-action="remove-witness" title="Hapus saksi"><i class="fa-solid fa-xmark"></i></button>
     </div>`;
+  }
+
+  function readWitnesses(form) {
+    return $$('.witness', form).map((row) => {
+      const sel = row.querySelector('select').value;
+      const raw = row.querySelector('input').value.trim();
+      const [name, ...info] = raw.split(',');
+      return sel ? { memberId: Number(sel) } : { name: (name || '').trim(), info: info.join(',').trim() };
+    }).filter((w) => w.memberId || w.name);
+  }
+
+  const dateOnly = (d) => (d ? new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' }) : '');
+
+  // Edit laporan / surat pelanggaran (Admin & Pembina).
+  function openViolationEdit(id) {
+    const v = state.violations.find((x) => x.id === Number(id));
+    const approved = v.status === 'approved';
+    const min = state.vconfig?.minWitnesses ?? 2;
+    const incident = dateOnly(v.incident_date);
+    const rows = v.witnesses.map((w, i) => witnessRow(i, w));
+    while (rows.length < min) rows.push(witnessRow(rows.length));
+    openModal(`<h3 class="text-lg font-bold text-gray-800"><i class="fa-solid fa-pen-to-square text-sky-600"></i> Edit ${approved ? 'Surat' : 'Laporan'} Pelanggaran #${v.id}</h3>
+      <p class="text-sm text-gray-600">Terlapor: <b>${esc(v.member_name)}</b>${v.member_kelas ? `, Kelas ${esc(v.member_kelas)}` : ''}</p>
+      <form class="space-y-3">
+        ${approved ? `<div class="grid grid-cols-3 gap-3 bg-sky-50 p-3 rounded-lg">
+          <div class="col-span-2"><label class="text-xs text-gray-500">Nomor surat</label><input name="letterNumber" class="input mt-1" required maxlength="100" value="${esc(v.letter_number)}"></div>
+          <div><label class="text-xs text-gray-500">Tanggal surat</label><input type="date" name="letterDate" class="input mt-1" required value="${dateOnly(v.decided_at)}"></div>
+        </div>` : ''}
+        <div class="grid grid-cols-3 gap-3">
+          <div class="col-span-2"><label class="text-xs text-gray-500">Jenis pelanggaran</label><input name="jenis" class="input mt-1" required maxlength="200" value="${esc(v.jenis)}"></div>
+          <div><label class="text-xs text-gray-500">Poin dikurangi</label><input type="number" name="points" min="1" max="1000" class="input mt-1" required value="${v.points}"></div>
+        </div>
+        ${approved ? '<p class="text-xs text-amber-700 bg-amber-50 p-2 rounded">Surat sudah disahkan: jika poin diubah, poin anggota otomatis dikoreksi sebesar selisihnya dan tercatat di riwayat.</p>' : ''}
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="text-xs text-gray-500">Tanggal kejadian</label><input type="date" name="incidentDate" class="input mt-1" required value="${incident}"></div>
+          <div><label class="text-xs text-gray-500">Tempat</label><input name="location" class="input mt-1" maxlength="200" value="${esc(v.location)}"></div>
+        </div>
+        <div><label class="text-xs text-gray-500">Kronologi / keterangan</label><textarea name="description" rows="3" maxlength="2000" class="input mt-1">${esc(v.description)}</textarea></div>
+        <div class="space-y-2">
+          <div class="flex justify-between items-center"><label class="text-xs text-gray-500 font-semibold">Saksi (minimal ${min})</label>
+            <button type="button" class="text-xs text-brandGreen hover:underline" data-action="add-witness"><i class="fa-solid fa-plus"></i> Tambah saksi</button></div>
+          <div id="witnessList" class="space-y-2">${rows.join('')}</div>
+        </div>
+        ${modalButtons('Simpan Perubahan')}
+      </form>`, async (form, fd) => {
+      const body = Object.fromEntries(fd);
+      await api('PUT', `/api/violations/${v.id}`, {
+        jenis: body.jenis, points: Number(body.points), incidentDate: body.incidentDate, location: body.location,
+        description: body.description, witnesses: readWitnesses(form),
+        ...(approved ? { letterNumber: body.letterNumber, letterDate: body.letterDate } : {}),
+      });
+      closeModal(); toast(`Laporan #${v.id} diperbarui`); await refresh();
+    });
   }
 
   function openViolationForm() {
@@ -381,12 +494,7 @@
         <p class="text-xs text-amber-700 bg-amber-50 p-2 rounded">Poin baru dikurangi setelah laporan disetujui Pembina / Ketua / Calon Ketua OSIS.</p>
         ${modalButtons('Kirim Laporan', 'btn-danger')}
       </form>`, async (form, fd) => {
-      const witnesses = $$('.witness', form).map((row) => {
-        const sel = row.querySelector('select').value;
-        const raw = row.querySelector('input').value.trim();
-        const [name, ...info] = raw.split(',');
-        return sel ? { memberId: Number(sel) } : { name: (name || '').trim(), info: info.join(',').trim() };
-      }).filter((w) => w.memberId || w.name);
+      const witnesses = readWitnesses(form);
       const body = Object.fromEntries(fd);
       await api('POST', '/api/violations', {
         memberId: Number(body.memberId), jenis: body.jenis, points: Number(body.points),
@@ -423,6 +531,7 @@
       ${v.status === 'pending' && isApprover() && !canDecide ? `<p class="text-xs text-gray-400">${v.reported_by === state.me.id ? 'Anda adalah pelapor, sehingga tidak dapat menyetujui laporan ini.' : 'Anda sudah memberikan keputusan.'}</p>` : ''}
       <div class="flex justify-end gap-2 border-t pt-3">
         ${isAdmin() && v.status !== 'approved' ? `<button type="button" class="btn-ghost text-red-600" data-action="delete-violation" data-id="${v.id}">Hapus Laporan</button>` : ''}
+        ${canEditViolation() ? `<button type="button" class="btn-ghost text-sky-700" data-action="edit-violation" data-id="${v.id}"><i class="fa-solid fa-pen"></i> Edit${v.status === 'approved' ? ' Surat' : ''}</button>` : ''}
         ${v.status === 'approved' ? `<a class="btn-primary" href="/surat/${v.id}" target="_blank" rel="noopener"><i class="fa-solid fa-print"></i> Cetak Surat</a>` : ''}
         <button type="button" class="btn-ghost" data-action="close-modal">Tutup</button>
       </div>`);
@@ -623,6 +732,93 @@
     });
   }
 
+  /* ---------- Form tambah/edit per menu ---------- */
+  const divisionOptions = (selected, withEmpty) => `${withEmpty ? '<option value="">Tanpa Divisi</option>' : ''}${state.divisions.map((d) => `<option value="${d.id}" ${d.id === Number(selected) ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}`;
+
+  function openMemberForm() {
+    openModal(`<h3 class="text-lg font-bold text-gray-800"><i class="fa-solid fa-user-plus text-brandGreen"></i> Tambah Anggota</h3>
+      <form class="space-y-3">
+        <div><label class="text-xs text-gray-500">Nama</label><input name="name" class="input mt-1" required maxlength="120"></div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="text-xs text-gray-500">Kelas</label><input name="kelas" class="input mt-1" maxlength="20" placeholder="cth: X / XI"></div>
+          <div><label class="text-xs text-gray-500">Poin awal</label><input type="number" name="points" class="input mt-1" value="0" required></div>
+        </div>
+        <div><label class="text-xs text-gray-500">Divisi</label><select name="divisionId" class="input mt-1">${divisionOptions(null, true)}</select></div>
+        <div><label class="text-xs text-gray-500">Jabatan</label><input name="jabatan" class="input mt-1" value="Anggota" maxlength="60"></div>
+        ${modalButtons('Tambah')}
+      </form>`, async (form, fd) => {
+      await api('POST', '/api/members', Object.fromEntries(fd));
+      toast(`${fd.get('name')} ditambahkan`);
+      form.reset(); form.jabatan.value = 'Anggota'; form.points.value = 0; form.name.focus();
+      await refresh();
+    });
+  }
+
+  function openImport() {
+    openModal(`<h3 class="text-lg font-bold text-gray-800"><i class="fa-solid fa-file-excel text-brandGreen"></i> Import Anggota dari Excel</h3>
+      <p class="text-xs text-gray-500">Kolom yang dibaca: <b>Nama</b> (wajib), Kelas, Divisi, Jabatan, Poin. Anggota baru dibuat otomatis; divisi yang belum ada juga dibuat otomatis.</p>
+      <form class="space-y-3">
+        <input type="file" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="block w-full text-sm text-gray-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-green-50 file:text-brandGreen file:font-medium" required>
+        <label class="flex items-center gap-2 text-sm text-gray-600"><input type="checkbox" name="update" class="rounded"> Perbarui divisi/jabatan anggota yang sudah ada</label>
+        <a href="/api/import/template" class="text-xs text-brandGreen hover:underline"><i class="fa-solid fa-download"></i> Unduh template</a>
+        ${modalButtons('Pratinjau Import')}
+      </form>`, (form) => handleImport(form));
+  }
+
+  function openDivisionForm(id) {
+    const d = id ? state.divisions.find((x) => x.id === Number(id)) : { name: '' };
+    openModal(`<h3 class="text-lg font-bold text-gray-800">${id ? 'Ganti Nama Divisi' : 'Tambah Divisi'}</h3>
+      <form class="space-y-3">
+        <input name="name" class="input" required maxlength="80" placeholder="Nama divisi" value="${esc(d.name)}">
+        ${modalButtons(id ? 'Simpan' : 'Tambah')}
+      </form>`, async (_f, fd) => {
+      if (id) await api('PUT', `/api/divisions/${id}`, Object.fromEntries(fd)); else await api('POST', '/api/divisions', Object.fromEntries(fd));
+      closeModal(); toast(id ? 'Nama divisi diperbarui' : 'Divisi ditambahkan'); await refresh();
+    });
+  }
+
+  function openProgramForm(id) {
+    if (!state.divisions.length) { toast('Tambahkan divisi terlebih dahulu', 'err'); return; }
+    const p = id ? state.programs.find((x) => x.id === Number(id)) : { name: '', division_id: state.divisions[0].id, status: 'belum', note: '' };
+    openModal(`<h3 class="text-lg font-bold text-gray-800">${id ? 'Edit' : 'Tambah'} Program Kerja</h3>
+      <form class="space-y-3">
+        <div><label class="text-xs text-gray-500">Divisi</label><select name="divisionId" class="input mt-1" required>${divisionOptions(p.division_id)}</select></div>
+        <div><label class="text-xs text-gray-500">Nama program kerja</label><input name="name" class="input mt-1" required maxlength="200" value="${esc(p.name)}"></div>
+        <div><label class="text-xs text-gray-500">Status pelaksanaan</label>
+          <div class="grid grid-cols-3 gap-2 mt-1">${Object.entries(PROKER).map(([k, [label]]) => `<label class="flex items-center gap-2 border rounded-lg p-2 cursor-pointer text-sm has-[:checked]:border-brandGreen has-[:checked]:bg-green-50"><input type="radio" name="status" value="${k}" ${p.status === k ? 'checked' : ''}> ${label}</label>`).join('')}</div></div>
+        <div><label class="text-xs text-gray-500">Keterangan (opsional)</label><textarea name="note" rows="2" maxlength="500" class="input mt-1" placeholder="cth: Dilaksanakan 12 Okt 2026 / ditunda karena ujian">${esc(p.note)}</textarea></div>
+        ${modalButtons(id ? 'Simpan' : 'Tambah')}
+      </form>`, async (form, fd) => {
+      if (id) {
+        await api('PUT', `/api/programs/${id}`, Object.fromEntries(fd));
+        closeModal(); toast('Proker diperbarui');
+      } else {
+        await api('POST', '/api/programs', Object.fromEntries(fd));
+        toast('Proker ditambahkan'); form.name.value = ''; form.note.value = ''; form.name.focus();
+      }
+      await refresh();
+    });
+  }
+
+  function openUserForm() {
+    openModal(`<h3 class="text-lg font-bold text-gray-800">Tambah Akun Pengelola</h3>
+      <form class="space-y-3">
+        <input type="text" name="name" placeholder="Nama lengkap" class="input" required maxlength="120">
+        <input type="text" name="username" placeholder="Username" class="input" required pattern="[a-z0-9._\-]{3,32}" title="3-32 karakter: huruf kecil, angka, titik, minus, garis bawah" autocomplete="off">
+        <select name="role" class="input" required>
+          <option value="pembina">Pembina OSIS</option>
+          <option value="ketua">Ketua OSIS</option>
+          <option value="calon_ketua">Calon Ketua OSIS</option>
+          <option value="admin">Admin</option>
+        </select>
+        <input type="password" name="password" placeholder="Password (min. 8)" class="input" required minlength="8" autocomplete="new-password">
+        ${modalButtons('Buat Akun')}
+      </form>`, async (_f, fd) => {
+      await api('POST', '/api/users', Object.fromEntries(fd));
+      closeModal(); toast('Akun dibuat'); await refresh();
+    });
+  }
+
   function openPassword() {
     openModal(`<h3 class="text-lg font-bold text-gray-800">Ganti Password</h3>
       <form class="space-y-3">
@@ -648,6 +844,9 @@
     $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) switchTab(b.dataset.tab); });
     $('#searchAnggota').addEventListener('input', renderAnggota);
     $('#violationFilter').addEventListener('change', renderViolations);
+    $('#prokerFilter').addEventListener('change', renderProker);
+    $('#panelNav').addEventListener('click', (e) => { const b = e.target.closest('[data-sub]'); if (b) switchSub(b.dataset.sub); });
+    $('#settingsForm').addEventListener('input', (e) => { e.currentTarget.dataset.dirty = '1'; updateLetterPreview(); });
     $('#searchBarang').addEventListener('input', renderBarang);
     $('#piketDate').value = localISO();
     $('#piketDate').addEventListener('change', () => run(null, async () => { state.attDirty = false; await loadPiket(); renderPiket(); }));
@@ -667,8 +866,16 @@
         'member-history': () => openMemberHistory(id),
         'delete-member': () => { const m = memberById(id); confirmModal('Hapus Anggota', `Hapus <b>${esc(m.name)}</b>? Riwayatnya tetap tersimpan.`, 'Hapus', async () => { await api('DELETE', `/api/members/${id}`); toast('Anggota dihapus'); await refresh(); }); },
         'delete-program': () => { const p = state.programs.find((x) => x.id === Number(id)); confirmModal('Hapus Program Kerja', `Hapus proker <b>${esc(p.name)}</b>?`, 'Hapus', async () => { await api('DELETE', `/api/programs/${id}`); toast('Proker dihapus'); await refresh(); }); },
+        'open-member-form': openMemberForm,
+        'open-import': openImport,
+        'open-division-form': () => openDivisionForm(),
+        'edit-division': () => openDivisionForm(id),
+        'open-program-form': () => openProgramForm(),
+        'edit-program': () => openProgramForm(id),
+        'open-user-form': openUserForm,
+        'edit-violation': () => openViolationEdit(id),
         'delete-division': () => {
-          const sel = $('#delDivisiSelect'); const d = state.divisions.find((x) => x.id === Number(sel.value));
+          const d = state.divisions.find((x) => x.id === Number(id));
           if (!d) return;
           confirmModal('Hapus Divisi', `Hapus <b>${esc(d.name)}</b>? ${d.member_count} anggota akan menjadi "Tanpa Divisi" dan proker divisi ini ikut terhapus.`, 'Hapus', async () => { await api('DELETE', `/api/divisions/${d.id}`); toast('Divisi dihapus'); await refresh(); });
         },
@@ -697,14 +904,11 @@
       state.me = r.user; form.reset(); applyRole(); await refresh();
       toast(`Selamat datang, ${r.user.name}`);
     });
-    bindForm('addMemberForm', async (form, fd) => {
-      await api('POST', '/api/members', Object.fromEntries(fd));
-      form.reset(); form.jabatan.value = 'Anggota'; form.points.value = 0; toast('Anggota ditambahkan'); await refresh();
+    bindForm('settingsForm', async (form, fd) => {
+      state.settings = await api('PUT', '/api/settings', Object.fromEntries(fd));
+      state.vconfig = null; form.dataset.dirty = '';
+      toast('Pengaturan disimpan'); await refresh();
     });
-    bindForm('addDivisionForm', async (form, fd) => { await api('POST', '/api/divisions', Object.fromEntries(fd)); form.reset(); toast('Divisi ditambahkan'); await refresh(); });
-    bindForm('addProgramForm', async (form, fd) => { await api('POST', '/api/programs', Object.fromEntries(fd)); form.name.value = ''; toast('Proker ditambahkan'); await refresh(); });
-    bindForm('addUserForm', async (form, fd) => { await api('POST', '/api/users', Object.fromEntries(fd)); form.reset(); toast('Akun dibuat'); await refresh(); });
-    bindForm('importForm', (form) => handleImport(form));
     bindForm('attendanceForm', async (form) => {
       const a = state.attendance;
       const records = a.records.map((r) => ({
@@ -726,7 +930,7 @@
   async function init() {
     bind();
     let tab = 'dashboard';
-    try { tab = sessionStorage.getItem('ep_tab') || tab; } catch (_) { /* abaikan */ }
+    try { tab = sessionStorage.getItem('ep_tab') || tab; state.sub = sessionStorage.getItem('ep_sub'); } catch (_) { /* abaikan */ }
     try { state.me = (await api('GET', '/api/auth/me')).user; } catch (_) { state.me = null; }
     applyRole();
     switchTab(document.getElementById(`tab-${tab}`) && (tab !== 'pelanggaran' || state.me) ? tab : 'dashboard');

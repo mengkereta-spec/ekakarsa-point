@@ -32,6 +32,10 @@ CREATE TABLE IF NOT EXISTS programs (
   name        TEXT NOT NULL,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Status pelaksanaan proker: belum / tidak / sudah terlaksana, plus keterangan opsional.
+ALTER TABLE programs ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'belum'
+  CHECK (status IN ('belum','tidak','sudah'));
+ALTER TABLE programs ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS history (
   id            SERIAL PRIMARY KEY,

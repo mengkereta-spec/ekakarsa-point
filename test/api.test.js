@@ -85,7 +85,8 @@ test('tambah/kurang poin tercatat di riwayat, lalu reset', async () => {
   assert.equal(r.body.points, 15);
   r = await agents.admin.post(`/api/members/${m.id}/points`).set(H).send({ delta: -5, reason: 'Terlambat rapat' });
   assert.equal(r.body.points, 10);
-  const h = await request(app).get(`/api/history?member=${m.id}`);
+  assert.equal((await request(app).get(`/api/history?member=${m.id}`)).status, 401, 'riwayat khusus pengelola');
+  const h = await agents.ketua.get(`/api/history?member=${m.id}`);
   assert.equal(h.body.history[0].points_after, 10);
   assert.equal(h.body.history[0].delta, -5);
   r = await agents.admin.post('/api/members/reset-points').set(H).send({ confirm: 'RESET', password: 'salah' });
@@ -110,6 +111,35 @@ test('divisi, proker, anggota: tambah & hapus', async () => {
   const s = await request(app).get('/api/summary');
   assert.equal(s.body.members.find((x) => x.id === m.body.id).division_id, null);
   assert.equal((await agents.admin.delete(`/api/members/${m.body.id}`).set(H)).status, 200);
+});
+
+test('proker: status terlaksana & edit; divisi: ganti nama', async () => {
+  const d = await agents.admin.post('/api/divisions').set(H).send({ name: 'Divisi Status' });
+  let p = await agents.admin.post('/api/programs').set(H).send({ divisionId: d.body.id, name: 'Bakti Sosial' });
+  assert.equal(p.body.status, 'belum', 'default belum terlaksana');
+  const bad = await agents.admin.put(`/api/programs/${p.body.id}`).set(H).send({ divisionId: d.body.id, name: 'Bakti Sosial', status: 'batal' });
+  assert.equal(bad.status, 400);
+  assert.equal((await agents.pembina.put(`/api/programs/${p.body.id}`).set(H).send({ divisionId: d.body.id, name: 'X', status: 'sudah' })).status, 403);
+  p = await agents.admin.put(`/api/programs/${p.body.id}`).set(H).send({ divisionId: d.body.id, name: 'Bakti Sosial 2026', status: 'tidak', note: 'Bentrok jadwal ujian' });
+  assert.equal(p.status, 200, JSON.stringify(p.body));
+  const s = await request(app).get('/api/summary');
+  const sp = s.body.programs.find((x) => x.id === p.body.id);
+  assert.equal(sp.status, 'tidak');
+  assert.equal(sp.note, 'Bentrok jadwal ujian');
+  const rn = await agents.admin.put(`/api/divisions/${d.body.id}`).set(H).send({ name: 'Divisi Status Baru' });
+  assert.equal(rn.body.name, 'Divisi Status Baru');
+  assert.equal((await agents.admin.put(`/api/divisions/${d.body.id}`).set(H).send({ name: 'Divisi IT' })).status, 409);
+  await agents.admin.delete(`/api/divisions/${d.body.id}`).set(H);
+});
+
+test('pengaturan teknis: khusus admin, dipakai untuk surat', async () => {
+  assert.equal((await agents.pembina.get('/api/settings')).status, 403);
+  let r = await agents.admin.get('/api/settings');
+  assert.equal(r.body.letterCode, 'SKP/OSIS');
+  r = await agents.admin.put('/api/settings').set(H).send({ schoolName: 'OSIS Uji', requiredApprovals: 1, minWitnesses: 1, letterCode: 'SKP/OSIS' });
+  assert.equal(r.status, 400, 'minimal saksi tidak boleh < 2');
+  r = await agents.admin.put('/api/settings').set(H).send({ schoolName: 'OSIS Uji', requiredApprovals: 1, minWitnesses: 2, letterCode: 'SKP/OSIS' });
+  assert.equal(r.body.schoolName, 'OSIS Uji');
 });
 
 test('pelanggaran: minimal 2 saksi, approval, pengurangan poin, surat', async () => {
@@ -147,6 +177,32 @@ test('pelanggaran: minimal 2 saksi, approval, pengurangan poin, surat', async ()
   assert.equal(rej2.body.status, 'rejected');
   s2 = await request(app).get('/api/summary');
   assert.equal(s2.body.members.find((x) => x.id === t.id).points, -10);
+});
+
+test('edit surat pelanggaran: admin & pembina, nomor surat, koreksi poin', async () => {
+  const s = await request(app).get('/api/summary');
+  const [t, w1, w2] = s.body.members;
+  const before = t.points;
+  let r = await agents.ketua.post('/api/violations').set(H).send({ memberId: t.id, jenis: 'Terlambat', points: 5, incidentDate: '2026-11-03', witnesses: [{ memberId: w1.id }, { memberId: w2.id }] });
+  const vid = r.body.id;
+  r = await agents.pembina.post(`/api/violations/${vid}/decision`).set(H).send({ decision: 'approve' });
+  assert.equal(r.body.status, 'approved');
+  const edit = { jenis: 'Terlambat apel', points: 8, incidentDate: '2026-11-03', location: 'Lapangan', description: 'Koreksi', witnesses: [{ memberId: w1.id }, { name: 'Pak Budi', info: 'Guru' }] };
+  assert.equal((await agents.ketua.put(`/api/violations/${vid}`).set(H).send(edit)).status, 403, 'ketua tidak boleh edit');
+  const existing = (await agents.admin.get('/api/violations?status=approved')).body.violations.find((v) => v.id !== vid);
+  r = await agents.admin.put(`/api/violations/${vid}`).set(H).send({ ...edit, letterNumber: existing.letter_number });
+  assert.equal(r.status, 409, 'nomor surat tidak boleh dobel');
+  r = await agents.pembina.put(`/api/violations/${vid}`).set(H).send({ ...edit, letterNumber: '099/SKP/OSIS/XI/2026', letterDate: '2026-11-05' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const d = (await agents.admin.get(`/api/violations/${vid}`)).body;
+  assert.equal(d.letter_number, '099/SKP/OSIS/XI/2026');
+  assert.equal(d.jenis, 'Terlambat apel');
+  assert.equal(d.points, 8);
+  assert.equal(d.witnesses.length, 2);
+  assert.equal(d.witnesses[1].name, 'Pak Budi');
+  assert.equal(new Date(d.decided_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' }), '2026-11-05');
+  const s2 = await request(app).get('/api/summary');
+  assert.equal(s2.body.members.find((x) => x.id === t.id).points, before - 8, 'poin anggota ikut dikoreksi');
 });
 
 test('manajemen barang: stok, peminjaman, pengembalian', async () => {
