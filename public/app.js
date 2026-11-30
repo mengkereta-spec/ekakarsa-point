@@ -248,7 +248,7 @@
   function renderSettings() {
     const s = state.settings; const form = $('#settingsForm');
     if (!s || form.dataset.dirty === '1') return;
-    for (const k of ['schoolName', 'requiredApprovals', 'minWitnesses', 'letterCode']) form[k].value = s[k];
+    for (const k of ['schoolName', 'letterAddress', 'letterCity', 'sigLeftTitle', 'sigLeftName', 'sigLeftId', 'sigRightTitle', 'sigRightName', 'sigRightId', 'requiredApprovals', 'minWitnesses', 'letterCode']) form[k].value = s[k] ?? '';
     updateLetterPreview();
   }
 

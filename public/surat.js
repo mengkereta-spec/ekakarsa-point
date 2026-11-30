@@ -12,16 +12,21 @@
     if (!res.ok) { box.innerHTML = `<p class="text-center py-20">${esc(v.error || 'Surat tidak ditemukan.')}</p>`; return; }
     if (v.status !== 'approved') { box.innerHTML = '<p class="text-center py-20">Surat hanya tersedia untuk laporan yang sudah disahkan.</p>'; return; }
     document.title = `Surat Keterangan Pelanggaran ${v.letter_number}`;
-    const approvers = v.approvals.filter((a) => a.decision === 'approve');
-    const sigs = [
-      ...approvers.map((a) => ({ title: `Menyetujui,<br>${esc(a.roleLabel)}`, name: a.user_name })),
-      { title: 'Yang bersangkutan,', name: v.member_name },
-    ];
+    const lh = v.letterhead || { name: v.schoolName, address: '', city: '' };
+    const sigBlock = (sig, top) => `<div class="sig flex flex-col">
+        <p>${top}</p><p>${esc(sig.title)}</p>
+        <p class="mt-20 font-bold underline">${sig.name ? esc(sig.name) : '(.................................)'}</p>
+        ${sig.idNumber ? `<p class="text-[11pt]">${esc(sig.idNumber)}</p>` : ''}
+      </div>`;
+    const [left, right] = v.signatures;
     box.innerHTML = `
-      <header class="text-center border-b-4 border-double border-black pb-3 mb-6">
-        <h2 class="text-base font-bold uppercase tracking-wide">Organisasi Siswa Intra Sekolah (OSIS)</h2>
-        <h1 class="text-xl font-bold uppercase">${esc(v.schoolName)}</h1>
-        <p class="text-sm">Sistem Manajemen Poin Ekakarsa Point</p>
+      <header class="kop flex items-center gap-4 border-b-4 border-double border-black pb-3 mb-6">
+        <img src="/img/logo-osis.png" alt="Logo OSIS" class="kop-logo">
+        <div class="flex-1 text-center">
+          <h1 class="text-xl font-bold uppercase leading-tight">${esc(lh.name)}</h1>
+          ${lh.address ? `<p class="text-[10.5pt] leading-snug mt-1">${esc(lh.address)}</p>` : ''}
+        </div>
+        <img src="/img/logo-sekolah.png" alt="Logo Sekolah" class="kop-logo">
       </header>
       <div class="text-center mb-6">
         <h2 class="text-lg font-bold underline uppercase">Surat Keterangan Pelanggaran</h2>
@@ -44,9 +49,9 @@
       <p class="mb-2">Pelanggaran tersebut disaksikan oleh:</p>
       <ol class="list-decimal ml-12 mb-4">${v.witnesses.map((w) => `<li>${esc(w.name)}${w.info ? ` (${esc(w.info)})` : ''}</li>`).join('')}</ol>
       <p class="mb-8 text-justify">Laporan ini dibuat oleh ${esc(v.reporter_name)} dan telah disahkan pada ${date(v.decided_at)}. Pengurangan poin telah dicatat dalam sistem. Demikian surat keterangan ini dibuat untuk dipergunakan sebagaimana mestinya.</p>
-      <p class="text-right mb-4">${date(v.decided_at)}</p>
-      <div class="grid gap-6 text-center ${sigs.length >= 3 ? 'grid-cols-3' : 'grid-cols-2'}">
-        ${sigs.map((s) => `<div class="sig flex flex-col justify-between"><p>${s.title}</p><p class="font-bold underline mt-16">${esc(s.name)}</p></div>`).join('')}
+      <div class="grid grid-cols-2 gap-10 text-center mt-6">
+        ${sigBlock(left, 'Mengetahui,')}
+        ${sigBlock(right, `${lh.city ? `${esc(lh.city)}, ` : ''}${date(v.decided_at)}`)}
       </div>
       <p class="text-[9pt] text-gray-500 mt-10">Dokumen dibuat otomatis oleh Ekakarsa Point &middot; ID laporan #${v.id}</p>`;
   }

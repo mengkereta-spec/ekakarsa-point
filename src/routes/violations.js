@@ -48,8 +48,37 @@ router.get('/violations/:id', requireAuth, wrap(async (req, res) => {
   const [v] = await loadViolations({ query }, 'WHERE id=$1', [idParam(req.params.id)]);
   if (!v) throw new HttpError(404, 'Laporan tidak ditemukan.');
   const s = await getSettings();
-  res.json({ ...v, requiredApprovals: s.requiredApprovals, schoolName: s.schoolName });
+  const signatures = await Promise.all([
+    resolveSigner(v, s.sigLeftTitle, s.sigLeftName, s.sigLeftId),
+    resolveSigner(v, s.sigRightTitle, s.sigRightName, s.sigRightId),
+  ]);
+  res.json({
+    ...v, requiredApprovals: s.requiredApprovals, schoolName: s.schoolName,
+    letterhead: { name: s.schoolName, address: s.letterAddress, city: s.letterCity }, signatures,
+  });
 }));
+
+// Peran akun yang cocok dengan jabatan penanda tangan (untuk mengisi nama otomatis).
+function roleFromTitle(title) {
+  const t = title.toLowerCase();
+  if (t.includes('pembina')) return 'pembina';
+  if (t.includes('calon ketua')) return 'calon_ketua';
+  if (t.includes('ketua')) return 'ketua';
+  return null;
+}
+
+// Nama penanda tangan: dari Pengaturan; jika kosong, dari pemberi persetujuan / akun dengan peran yang sesuai.
+async function resolveSigner(v, title, name, idNumber) {
+  if (name) return { title, name, idNumber };
+  const role = roleFromTitle(title);
+  if (role) {
+    const approver = v.approvals.find((a) => a.decision === 'approve' && a.user_role === role);
+    if (approver) return { title, name: approver.user_name, idNumber };
+    const u = (await query('SELECT display_name FROM users WHERE role=$1 ORDER BY id LIMIT 1', [role])).rows[0];
+    if (u) return { title, name: u.display_name, idNumber };
+  }
+  return { title, name: '', idNumber };
+}
 
 const witnessSchema = z.object({
   memberId: z.union([z.coerce.number().int().positive(), z.null(), z.literal('')]).optional().transform((v) => (v ? Number(v) : null)),

@@ -2,6 +2,8 @@
 .paper h1, .paper h2 { font-family: inherit; }
 .paper table.data td { padding: 1px 6px 1px 0; vertical-align: top; }
 .paper .sig { min-height: 32mm; }
+.paper .kop-logo { width: 24mm; height: 24mm; object-fit: contain; flex-shrink: 0; }
+@media print { .paper .kop-logo { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 @media screen and (max-width: 800px) { .paper { width: 100%; min-height: auto; padding: 8mm; } }
 @page { size: A4; margin: 0; }
 @media print { .no-print { display: none !important; } .paper { box-shadow: none; margin: 0; } }
